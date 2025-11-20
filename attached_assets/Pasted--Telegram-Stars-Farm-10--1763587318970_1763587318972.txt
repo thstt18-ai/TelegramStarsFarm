@@ -1,0 +1,589 @@
+🤖 ДЕТАЛЬНЫЙ ПРОМПТ ДЛЯ ИИ-АГЕНТА
+Система Telegram Stars Farm: 10 ботов + Админ-панель + Кросс-промоушен
+📋 ОБЩАЯ АРХИТЕКТУРА СИСТЕМЫ
+Компоненты:
+5 Earn-ботов (заработок Stars через задания, игры, бонусы)
+5 Game-ботов (игры на реальные Stars с RTP)
+1 Админ-бот (управление всей системой)
+Единая БД PostgreSQL (хранение всех пользователей, транзакций)
+Система кросс-промоушена (привлечение пользователей между ботами)
+🎯 КЛЮЧЕВАЯ ФИЧА: КРОСС-ПРОМОУШЕН МЕЖДУ БОТАМИ
+Механизм работы:
+При активации в любом боте (/start):
+
+Пользователь сохраняется в БД с указанием bot_id
+Создается запись в таблице user_bot_activations
+Отправляются inline-кнопки со ссылками на остальные 9 ботов
+Deep Links с реферальным кодом:
+
+https://t.me/earn_bot_1?start=ref_{user_ref_code}
+https://t.me/game_bot_3?start=ref_{user_ref_code}
+Отслеживание активации:
+
+БД хранит, в каких ботах пользователь уже нажал /start
+Показывается прогресс: "Активировано: 3/10 ботов"
+Периодические напоминания:
+
+Раз в 24 часа через АКТИВНЫЕ боты отправляется напоминание о неактивированных
+Используется только те боты, где пользователь уже нажал /start
+Бонусная мотивация:
+
+За активацию всех 10 ботов: +5 реальных Stars
+За каждые 3 активации: +0.5 виртуальных Stars
+Массовая рассылка из админ-панели:
+
+Рассылка во все активные боты пользователя
+Рассылка только в неактивированные боты (через уже активные)
+Целевая рассылка по конкретному боту
+💾 РАСШИРЕННАЯ СХЕМА БД
+-- Таблица отслеживания активаций ботов пользователями
+CREATE TABLE IF NOT EXISTS user_bot_activations (
+  id SERIAL PRIMARY KEY,
+  user_id BIGINT REFERENCES users(id),
+  bot_id INTEGER REFERENCES bots(id),
+  activated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  ref_source VARCHAR(50), -- откуда пришел (ref_code или direct)
+  UNIQUE(user_id, bot_id)
+);
+CREATE INDEX idx_activations_user ON user_bot_activations(user_id);
+CREATE INDEX idx_activations_bot ON user_bot_activations(bot_id);
+-- Таблица напоминаний (для throttling)
+CREATE TABLE IF NOT EXISTS cross_promo_reminders (
+  id SERIAL PRIMARY KEY,
+  user_id BIGINT REFERENCES users(id),
+  last_reminder TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  reminder_count INTEGER DEFAULT 0,
+  UNIQUE(user_id)
+);
+-- Обновление таблицы users (добавить поле activation_bonus)
+ALTER TABLE users ADD COLUMN IF NOT EXISTS activation_bonus_claimed BOOLEAN DEFAULT FALSE;
+📱 СТРУКТУРА МЕНЮ ДЛЯ ПОЛЬЗОВАТЕЛЕЙ
+Первые 5 Earn-ботов (каждый с уникальной механикой):
+🏠 Главное меню
+├─ 💰 Купить Stars (Telegram Invoice XTR)
+│   └─ Выбор пакета: 10⭐, 50⭐, 100⭐, 500⭐
+├─ 📋 Выполнить задания
+│   ├─ 📱 Подписаться на канал/группу/бота (авто-проверка)
+│   ├─ 📹 Смотреть видео 30 сек (подтверждение кодом)
+│   ├─ 📢 Сделать репост (скриншот на модерацию)
+│   ├─ 📝 Пройти опрос (Google Forms/Typeform)
+│   ├─ 📸 Отправить фото с аватаром (модерация)
+│   ├─ 👥 Пригласить друга (+0.5 ⭐ + 10% от его заработка)
+│   └─ 🎮 Мини-игра (Tap-to-Earn, Clicker, Quiz)
+├─ 🎁 Ежедневный бонус
+│   ├─ День 1: +1 ⭐
+│   ├─ День 7: +5 ⭐
+│   └─ День 30: +20 ⭐
+├─ 🎲 Лотерея (билет 0.1 ⭐)
+│   ├─ Выигрыш: 0.1-1.0 ⭐
+│   └─ Доступно: 1 раз в 24 часа
+├─ 💬 Chat-GPT (0.05 ⭐/запрос)
+│   └─ Подключение 10+ бесплатных API
+├─ 🖼️ Генерация фото (0.05 ⭐)
+│   └─ DALL-E, Stable Diffusion, Midjourney API
+├─ 🎬 Генерация видео (0.1 ⭐)
+│   └─ Runway ML, Pika Labs
+├─ 📤 Вывести Stars
+│   ├─ Минимум: 100 ⭐
+│   ├─ Способы: Telegram Invoice / Crypto / Вручную
+│   └─ Заявка на модерацию администратору
+├─ 👥 Мои рефералы
+│   ├─ Список приглашенных
+│   ├─ Заработок от рефералов
+│   └─ Топ-10 по активности
+├─ 📊 Профиль
+│   ├─ Баланс: XX.XX ⭐ (реальные)
+│   ├─ Виртуальная валюта: XXX монет
+│   ├─ Курс обмена: 100 монет = 0.1 ⭐
+│   ├─ Реферальная ссылка: [Копировать]
+│   └─ Прогресс активации ботов: 5/10
+└─ 🌐 Наши проекты (все 10 ботов)
+    ├─ ✅ Earn Bot 1 (активирован)
+    ├─ ✅ Earn Bot 2 (активирован)
+    ├─ ⭕ Game Bot 1 (не активирован) → Deep Link
+    └─ Бонус за активацию всех: +5 ⭐
+Уникальные механики для каждого Earn-бота:
+Earn Bot 1: Tap-to-Earn (кликер, 1000 кликов = 0.1 ⭐)
+Earn Bot 2: Daily Streak (чем больше дней подряд, тем выше бонус)
+Earn Bot 3: Quiz Game (правильные ответы = виртуальные монеты)
+Earn Bot 4: Wheel of Fortune (крутить рулетку 1 раз в день)
+Earn Bot 5: Team Challenges (выполнять задания в команде)
+Следующие 5 Game-ботов (игры на реальные Stars):
+🏠 Главное меню
+├─ 💰 Купить Stars (пополнение баланса)
+├─ 🎮 Играть
+│   ├─ 🎲 Dice (ставка 1-100 ⭐, RTP 95%)
+│   ├─ 🎰 Slots (ставка 1-100 ⭐, RTP 92%)
+│   ├─ 🪙 Coin Flip (ставка 1-100 ⭐, RTP 96%)
+│   ├─ 🎡 Roulette (ставка 1-100 ⭐, RTP 94%)
+│   └─ 🚀 Crash (ставка 1-100 ⭐, RTP 93%)
+├─ 📊 Профиль
+│   ├─ Баланс: XX.XX ⭐ (реальные)
+│   ├─ История игр
+│   ├─ Статистика выигрышей
+│   └─ Прогресс активации: 8/10 ботов
+├─ 📤 Вывести Stars (мин. 100 ⭐)
+├─ 🎁 Ежедневный бонус (+1 ⭐ для игр)
+└─ 🌐 Наши проекты (список всех 10 ботов)
+Уникальные игры для каждого Game-бота:
+Game Bot 1: Dice (классическая игра в кости)
+Game Bot 2: Slots (слоты с 3 барабанами)
+Game Bot 3: Coin Flip (орел/решка)
+Game Bot 4: Roulette (европейская рулетка 0-36)
+Game Bot 5: Crash (график растет, нужно вовремя выйти)
+🔧 АДМИН-ПАНЕЛЬ (полная структура)
+🏠 Админ-меню
+├─ 📊 Статистика
+│   ├─ График пользователей (matplotlib/plotly)
+│   │   └─ По дням/неделям/месяцам
+│   ├─ Доход по ботам
+│   │   ├─ Earn-боты: виртуальные Stars
+│   │   └─ Game-боты: реальные Stars
+│   ├─ Активация ботов
+│   │   ├─ Полностью активированных: XX
+│   │   ├─ Частично активированных: XX
+│   │   └─ График активаций
+│   ├─ Топ-10 рефералов
+│   └─ Общая прибыль/расход
+├─ 📢 Рассылка
+│   ├─ 🌐 Во все боты сразу
+│   │   └─ Отправка только активированным юзерам
+│   ├─ 🎯 По выбору конкретного бота
+│   ├─ ⭕ Только неактивированным ботам
+│   │   └─ Через уже активные боты пользователя
+│   ├─ 📝 Создать сообщение
+│   │   ├─ Текст
+│   │   ├─ Фото/Видео
+│   │   ├─ Кнопки (inline)
+│   │   └─ Предпросмотр
+│   └─ 📈 Статистика рассылок
+│       ├─ Отправлено/Прочитано
+│       └─ Клики по кнопкам
+├─ 💰 Финансы
+│   ├─ Баланс Stars (фрагмент.com)
+│   ├─ Заявки на вывод (pending)
+│   │   ├─ Одобрить → Отправить Stars
+│   │   └─ Отклонить → Вернуть на баланс
+│   ├─ История выплат
+│   ├─ % Наценки
+│   │   ├─ Покупка Stars: XX%
+│   │   ├─ Game RTP: XX%
+│   │   └─ GenAI услуги: XX%
+│   └─ Ручная выдача Stars пользователю
+├─ 🤖 Управление ботами
+│   ├─ Список ботов (10 + admin)
+│   │   ├─ Добавить токен
+│   │   ├─ Редактировать тип (earn1-5, game1-5)
+│   │   ├─ Включить/Выключить
+│   │   └─ Удалить токен
+│   ├─ Порядок отображения в "Наши проекты"
+│   │   └─ Drag-and-drop или стрелки ↑↓
+│   └─ Функции ботов (галочки)
+│       ├─ Купить Stars
+│       ├─ Задания
+│       ├─ Ежедневный бонус
+│       ├─ Лотерея
+│       ├─ Chat-GPT
+│       ├─ Генерация фото/видео
+│       ├─ Игры (для game-ботов)
+│       └─ Вывод Stars
+├─ 🧩 Задания
+│   ├─ Добавить задание
+│   │   ├─ Выбор бота (1-10 или все)
+│   │   ├─ Тип: Канал/Группа/Бот/Видео/Опрос/Фото
+│   │   ├─ URL/ID канала
+│   │   ├─ Награда (виртуальные Stars/монеты)
+│   │   ├─ Лимит в день
+│   │   └─ Требуется модерация (да/нет)
+│   ├─ Список заданий
+│   │   ├─ Редактировать
+│   │   ├─ Включить/Выключить
+│   │   └─ Удалить
+│   └─ Модерация заданий
+│       ├─ Pending скриншоты
+│       ├─ Одобрить → Начислить награду
+│       └─ Отклонить → Уведомить пользователя
+├─ 🎮 Игры (для game-ботов)
+│   ├─ Настройки RTP (%)
+│   │   ├─ Dice: XX%
+│   │   ├─ Slots: XX%
+│   │   ├─ Coin Flip: XX%
+│   │   ├─ Roulette: XX%
+│   │   └─ Crash: XX%
+│   ├─ Мин/Макс ставка
+│   ├─ Статистика игр
+│   │   ├─ Количество игр
+│   │   ├─ Общая сумма ставок
+│   │   ├─ Общая сумма выигрышей
+│   │   └─ Прибыль
+│   └─ Логи игр (последние 100)
+├─ 🧠 GenAI настройки
+│   ├─ API ключи
+│   │   ├─ OpenAI (Chat-GPT, DALL-E)
+│   │   ├─ Anthropic (Claude)
+│   │   ├─ Google (Gemini)
+│   │   ├─ HuggingFace (бесплатные модели)
+│   │   └─ Stability AI (Stable Diffusion)
+│   ├─ Цены за услуги (в Stars)
+│   │   ├─ Chat: 0.05 ⭐
+│   │   ├─ Фото: 0.05 ⭐
+│   │   └─ Видео: 0.1 ⭐
+│   ├─ Лимиты
+│   │   ├─ Запросов в день на юзера
+│   │   └─ Токенов на запрос
+│   └─ Отображение функций (галочки)
+├─ 💾 База данных
+│   ├─ Экспорт пользователей (CSV/Excel)
+│   ├─ Экспорт транзакций
+│   ├─ Бэкап БД (автоматический)
+│   └─ Очистка старых логов
+├─ 📋 Каналы подписки
+│   ├─ Добавить обязательный канал
+│   ├─ Список каналов
+│   │   └─ Удалить канал
+│   └─ Проверка подписки (авто/аватар)
+└─ ⚙️ Настройки системы
+    ├─ Минимальный вывод Stars
+    ├─ Ежедневный бонус (размер)
+    ├─ Цена билета лотереи
+    ├─ Диапазон выигрыша лотереи
+    ├─ Курс обмена монет → Stars
+    ├─ Бонус за полную активацию ботов
+    └─ Интервал напоминаний (часы)
+🔨 ПРИМЕРЫ КОДА (Python + aiogram)
+1. Кросс-промоушен при старте бота
+from aiogram import types
+from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
+@dp.message_handler(commands=['start'])
+async def start_handler(message: types.Message):
+    user_id = message.from_user.id
+    ref_code = message.get_args()  # ref_{inviter_code}
+    
+    # Определяем текущий bot_id
+    current_bot = await db.get_bot_by_token(BOT_TOKEN)
+    
+    # Сохраняем/обновляем пользователя
+    invited_by = None
+    if ref_code and ref_code.startswith('ref_'):
+        inviter = await db.get_user_by_ref_code(ref_code)
+        if inviter:
+            invited_by = inviter['id']
+    
+    user = await db.get_or_create_user(
+        user_id=user_id,
+        username=message.from_user.username,
+        first_name=message.from_user.first_name,
+        bot_id=current_bot['id'],
+        invited_by=invited_by
+    )
+    
+    # Регистрируем активацию этого бота
+    await db.register_bot_activation(user_id, current_bot['id'], ref_code)
+    
+    # Проверяем обязательные подписки
+    required_channels = config.REQUIRED_CHANNELS
+    not_subscribed = []
+    
+    for channel in required_channels:
+        if not await is_user_member(user_id, channel):
+            not_subscribed.append(channel)
+    
+    if not_subscribed:
+        keyboard = InlineKeyboardMarkup(row_width=1)
+        for channel in not_subscribed:
+            keyboard.add(InlineKeyboardButton(
+                text=f"📱 Подписаться на {channel}",
+                url=f"https://t.me/{channel.replace('@', '')}"
+            ))
+        keyboard.add(InlineKeyboardButton(
+            text="✅ Я подписался",
+            callback_data="check_subscription"
+        ))
+        
+        await message.answer(
+            "⚠️ Для использования бота подпишитесь на наши каналы:",
+            reply_markup=keyboard
+        )
+        return
+    
+    # Активируем пользователя
+    await db.activate_user(user_id)
+    
+    # Получаем статистику активации
+    activated_bots = await db.get_user_activated_bots(user_id)
+    total_bots = await db.count_all_bots()
+    
+    # Проверяем бонус за полную активацию
+    if len(activated_bots) == total_bots and not user['activation_bonus_claimed']:
+        await db.add_stars(user_id, 5.0, current_bot['id'], 'bonus', 'Полная активация всех ботов!', is_real=True)
+        await db.mark_activation_bonus_claimed(user_id)
+        bonus_text = "\n\n🎉 Поздравляем! Вы активировали все 10 ботов!\n+5 реальных Stars начислено!"
+    else:
+        bonus_text = ""
+    
+    # Отправляем приветствие
+    welcome_text = f"""
+🎉 Добро пожаловать, {message.from_user.first_name}!
+Вы активировали: {len(activated_bots)}/{total_bots} ботов
+{bonus_text}
+Начните зарабатывать Stars прямо сейчас!
+    """
+    
+    # Главное меню
+    keyboard = InlineKeyboardMarkup(row_width=2)
+    keyboard.add(
+        InlineKeyboardButton("💰 Купить Stars", callback_data="buy_stars"),
+        InlineKeyboardButton("📋 Задания", callback_data="tasks")
+    )
+    keyboard.add(
+        InlineKeyboardButton("🎁 Ежедневный бонус", callback_data="daily_bonus"),
+        InlineKeyboardButton("🎲 Лотерея", callback_data="lottery")
+    )
+    keyboard.add(
+        InlineKeyboardButton("📊 Профиль", callback_data="profile"),
+        InlineKeyboardButton("👥 Рефералы", callback_data="referrals")
+    )
+    
+    await message.answer(welcome_text, reply_markup=keyboard)
+    
+    # Показываем неактивированные боты
+    await show_cross_promotion(message.from_user.id, activated_bots)
+async def show_cross_promotion(user_id: int, activated_bots: list):
+    """Показать кнопки с неактивированными ботами"""
+    all_bots = await db.get_all_bots()
+    inactive_bots = [bot for bot in all_bots if bot['id'] not in [b['bot_id'] for b in activated_bots]]
+    
+    if not inactive_bots:
+        return
+    
+    user = await db.get_user(user_id)
+    ref_code = user['ref_code']
+    
+    keyboard = InlineKeyboardMarkup(row_width=2)
+    
+    for bot in inactive_bots[:6]:  # Показываем первые 6
+        bot_username = await get_bot_username(bot['token'])
+        keyboard.insert(InlineKeyboardButton(
+            text=f"⭕ {bot['script'].upper()}",
+            url=f"https://t.me/{bot_username}?start=ref_{ref_code}"
+        ))
+    
+    text = f"""
+🌐 Активируйте больше ботов и получайте бонусы!
+Осталось активировать: {len(inactive_bots)} из {len(all_bots)} ботов
+🎁 Бонус за полную активацию: +5 реальных Stars!
+    """
+    
+    await bot.send_message(user_id, text, reply_markup=keyboard)
+2. Периодические напоминания о неактивированных ботах
+import asyncio
+from datetime import datetime, timedelta
+async def send_cross_promo_reminders():
+    """Фоновая задача: отправка напоминаний каждые 24 часа"""
+    while True:
+        try:
+            # Получаем пользователей, которым пора отправить напоминание
+            users = await db.get_users_for_reminder()
+            
+            for user in users:
+                user_id = user['id']
+                
+                # Получаем активированные боты пользователя
+                activated_bots = await db.get_user_activated_bots(user_id)
+                
+                if not activated_bots:
+                    continue
+                
+                # Получаем неактивированные боты
+                all_bots = await db.get_all_bots()
+                inactive_bots = [bot for bot in all_bots if bot['id'] not in [b['bot_id'] for b in activated_bots]]
+                
+                if not inactive_bots:
+                    continue
+                
+                # Выбираем случайный активный бот для отправки
+                active_bot = random.choice(activated_bots)
+                bot_token = (await db.get_bot_by_id(active_bot['bot_id']))['token']
+                reminder_bot = Bot(token=bot_token)
+                
+                # Формируем сообщение
+                ref_code = user['ref_code']
+                keyboard = InlineKeyboardMarkup(row_width=2)
+                
+                for bot in inactive_bots[:4]:
+                    bot_username = await get_bot_username(bot['token'])
+                    keyboard.insert(InlineKeyboardButton(
+                        text=f"⭕ {bot['script'].upper()}",
+                        url=f"https://t.me/{bot_username}?start=ref_{ref_code}"
+                    ))
+                
+                text = f"""
+🔔 Напоминание!
+У вас еще не активированы {len(inactive_bots)} ботов.
+Активируйте их и получите:
+• Дополнительные задания
+• Больше способов заработка
+• Бонус +5 Stars за полную активацию!
+Прогресс: {len(activated_bots)}/{len(all_bots)} ботов
+                """
+                
+                try:
+                    await reminder_bot.send_message(user_id, text, reply_markup=keyboard)
+                    await db.update_reminder_time(user_id)
+                except Exception as e:
+                    logger.error(f"Failed to send reminder to {user_id}: {e}")
+            
+            # Ждем 6 часов до следующей проверки
+            await asyncio.sleep(6 * 3600)
+            
+        except Exception as e:
+            logger.error(f"Reminder task error: {e}")
+            await asyncio.sleep(300)  # Retry after 5 min
+3. Массовая рассылка из админ-панели
+@dp.callback_query_handler(lambda c: c.data == 'admin_broadcast', state='*')
+async def admin_broadcast_menu(call: types.CallbackQuery):
+    """Меню рассылки"""
+    keyboard = InlineKeyboardMarkup(row_width=1)
+    keyboard.add(
+        InlineKeyboardButton("🌐 Во все боты", callback_data="broadcast_all"),
+        InlineKeyboardButton("🎯 По выбору бота", callback_data="broadcast_select_bot"),
+        InlineKeyboardButton("⭕ Только неактивированным", callback_data="broadcast_inactive"),
+        InlineKeyboardButton("◀️ Назад", callback_data="admin_menu")
+    )
+    
+    await call.message.edit_text(
+        "📢 Выберите тип рассылки:",
+        reply_markup=keyboard
+    )
+@dp.callback_query_handler(lambda c: c.data == 'broadcast_all')
+async def broadcast_to_all(call: types.CallbackQuery):
+    """Рассылка во все активные боты всех пользователей"""
+    await call.message.edit_text("📝 Отправьте текст сообщения для рассылки:")
+    await BroadcastState.waiting_message.set()
+    
+    # Сохраняем тип рассылки
+    await dp.current_state().update_data(broadcast_type='all')
+@dp.message_handler(state=BroadcastState.waiting_message, content_types=types.ContentTypes.ANY)
+async def process_broadcast_message(message: types.Message, state: FSMContext):
+    """Обработка сообщения для рассылки"""
+    data = await state.get_data()
+    broadcast_type = data.get('broadcast_type', 'all')
+    
+    # Получаем всех пользователей
+    if broadcast_type == 'all':
+        users = await db.get_all_users()
+    elif broadcast_type == 'inactive':
+        users = await db.get_inactive_users()
+    else:
+        bot_id = data.get('bot_id')
+        users = await db.get_users_by_bot(bot_id)
+    
+    # Получаем все боты
+    all_bots = await db.get_all_bots()
+    
+    sent_count = 0
+    failed_count = 0
+    
+    progress_msg = await message.answer(f"📤 Начинаю рассылку для {len(users)} пользователей...")
+    
+    for user in users:
+        user_id = user['id']
+        
+        # Получаем активированные боты пользователя
+        activated_bots = await db.get_user_activated_bots(user_id)
+        
+        if not activated_bots:
+            continue
+        
+        # Отправляем через все активные боты (или только неактивированные)
+        if broadcast_type == 'inactive':
+            # Получаем неактивированные боты
+            inactive_bot_ids = [bot['id'] for bot in all_bots if bot['id'] not in [b['bot_id'] for b in activated_bots]]
+            
+            if not inactive_bot_ids:
+                continue
+            
+            # Выбираем случайный активный бот для отправки
+            active_bot = random.choice(activated_bots)
+            bot_token = (await db.get_bot_by_id(active_bot['bot_id']))['token']
+            broadcast_bot = Bot(token=bot_token)
+            
+            try:
+                if message.content_type == 'text':
+                    await broadcast_bot.send_message(user_id, message.text)
+                elif message.content_type == 'photo':
+                    await broadcast_bot.send_photo(user_id, message.photo[-1].file_id, caption=message.caption)
+                
+                sent_count += 1
+            except Exception as e:
+                failed_count += 1
+                logger.error(f"Broadcast failed for {user_id}: {e}")
+        else:
+            # Отправляем через все активные боты
+            for activated_bot in activated_bots:
+                bot_token = (await db.get_bot_by_id(activated_bot['bot_id']))['token']
+                broadcast_bot = Bot(token=bot_token)
+                
+                try:
+                    if message.content_type == 'text':
+                        await broadcast_bot.send_message(user_id, message.text)
+                    elif message.content_type == 'photo':
+                        await broadcast_bot.send_photo(user_id, message.photo[-1].file_id, caption=message.caption)
+                    
+                    sent_count += 1
+                    await asyncio.sleep(0.05)  # Throttle: 20 msg/sec
+                except Exception as e:
+                    failed_count += 1
+                    logger.error(f"Broadcast failed for {user_id}: {e}")
+    
+    await progress_msg.edit_text(
+        f"✅ Рассылка завершена!\n\n"
+        f"Отправлено: {sent_count}\n"
+        f"Ошибок: {failed_count}"
+    )
+    
+    await state.finish()
+4. Добавление записи активации бота в БД
+# В database.py
+async def register_bot_activation(self, user_id: int, bot_id: int, ref_source: str = 'direct'):
+    """Регистрация активации бота пользователем"""
+    async with self.pool.acquire() as conn:
+        await conn.execute('''
+            INSERT INTO user_bot_activations (user_id, bot_id, ref_source)
+            VALUES ($1, $2, $3)
+            ON CONFLICT (user_id, bot_id) DO NOTHING
+        ''', user_id, bot_id, ref_source)
+async def get_user_activated_bots(self, user_id: int) -> List[Dict[str, Any]]:
+    """Получить список активированных ботов пользователя"""
+    async with self.pool.acquire() as conn:
+        activations = await conn.fetch('''
+            SELECT * FROM user_bot_activations WHERE user_id = $1
+        ''', user_id)
+        return [dict(a) for a in activations]
+async def get_users_for_reminder(self) -> List[Dict[str, Any]]:
+    """Получить пользователей для напоминания о неактивированных ботах"""
+    async with self.pool.acquire() as conn:
+        users = await conn.fetch('''
+            SELECT u.* FROM users u
+            LEFT JOIN cross_promo_reminders r ON u.id = r.user_id
+            WHERE u.is_active = TRUE
+            AND (r.last_reminder IS NULL OR r.last_reminder < NOW() - INTERVAL '24 hours')
+            AND (SELECT COUNT(*) FROM user_bot_activations WHERE user_id = u.id) < (SELECT COUNT(*) FROM bots WHERE enabled = TRUE)
+        ''')
+        return [dict(u) for u in users]
+async def update_reminder_time(self, user_id: int):
+    """Обновить время последнего напоминания"""
+    async with self.pool.acquire() as conn:
+        await conn.execute('''
+            INSERT INTO cross_promo_reminders (user_id, last_reminder, reminder_count)
+            VALUES ($1, NOW(), 1)
+            ON CONFLICT (user_id) DO UPDATE
+            SET last_reminder = NOW(), reminder_count = cross_promo_reminders.reminder_count + 1
+        ''', user_id)
+🚀 ДОПОЛНИТЕЛЬНЫЕ УЛУЧШЕНИЯ
+A/B тестирование приветственных сообщений
+Gamification: уровни, достижения, значки
+Сезонные события: удвоенные награды по выходным
+Турниры: соревнование по заработку Stars
+VIP-статус: за 50 Stars в месяц — эксклюзивные задания
+Партнерская программа: для топ-рефералов

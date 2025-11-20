@@ -1,0 +1,265 @@
+# ✅ СУПЕР-ПРОМТ  
+## Telegram Stars-Farm Bot (10 ботов + 1 админ)  
+**Полное ТЗ + архитектура + SQL + примеры кода + меню «пиксель-в-пиксель»**
+
+---
+
+## 📦 1. Состав системы
+| Компонент | Кол-во | Назначение |
+|-----------|--------|------------|
+| **Earn-Bot** | 5 | задания, подписки, ежедневный бонус, лотерея, Chat-GPT, GenAI-фото/видео, рефералы |
+| **Game-Bot** | 5 | 5 разных игр на **реальные Stars** (ставка 1-100 ⭐) |
+| **Admin-Bot** | 1 | вкл/выкл функций, статистика, выплаты, массовая рассылка |
+| **Proxy-Core** | 1 | единый webhook для всех токенов, рассылка 10-в-1, крипта, ручные платежи |
+
+---
+
+## 🧩 2. Единый flow пользователя (любой бот)
+1. Переход по `?start=ref123`  
+2. Проверка подписки (3 канала/группы/бота) → авто-чек + скрин-чек (если нужно)  
+3. Приветственное сообщение (картинка + 2 кнопки):  
+   - 💰 **Купить Stars** (Telegram Invoice)  
+   - 📋 **Выполнить задания**  
+4. После покупки или выполнения 1-го задания → **реферальная кнопка** и **ежедневный бонус**  
+5. **Лотерея** 1 раз/24 ч (билет = 0,1 ⭐, выигрыш 0,1-1 ⭐)  
+6. **Chat-GPT / GenAI-фото/видео** – оплата 0,05 ⭐ за запрос (прибыль 0,045 ⭐)  
+7. **Вывод** – мин. 100 реал. ⭐ → заявка админу → ручная выплата  
+
+---
+
+## 💾 3. Основные таблицы MySQL
+```sql
+CREATE TABLE bots (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  token VARCHAR(255) UNIQUE,
+  script ENUM('earn1','earn2','earn3','earn4','earn5','game1','game2','game3','game4','game5'),
+  enabled BOOLEAN DEFAULT 1
+);
+
+CREATE TABLE users (
+  id BIGINT PRIMARY KEY,
+  bot_id INT,               -- физический бот, куда пришёл
+  ref_code VARCHAR(32),
+  invited_by BIGINT,
+  real_stars DECIMAL(10,2) DEFAULT 0,   -- реальные звёзды
+  virtual_stars DECIMAL(10,2) DEFAULT 0,
+  last_daily DATETIME DEFAULT NULL,
+  tickets INT DEFAULT 0,    -- билеты на лотерею
+  INDEX(bot_id,ref_code)
+);
+
+CREATE TABLE tasks (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  bot_id INT,
+  type ENUM('channel','group','bot','video','survey','invite','photo','screenshot'),
+  url VARCHAR(255),
+  reward DECIMAL(6,4),      -- вирт. звёзды
+  max_per_day INT DEFAULT 1,
+  moderated BOOLEAN DEFAULT 0
+);
+
+CREATE TABLE stars_log (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT,
+  bot_id INT,
+  amount DECIMAL(10,2),
+  type ENUM('buy','task','game','ref','daily','lottery','genai','withdraw'),
+  tx_hash VARCHAR(255) DEFAULT NULL,
+  created DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE withdrawals (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT,
+  stars DECIMAL(10,2),
+  wallet_type ENUM('tg_invoice','crypto','manual'),
+  wallet_data VARCHAR(255),
+  status ENUM('pending','paid','rejected') DEFAULT 'pending',
+  created DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+```
+
+---
+
+## 🎮 4. МЕНЮ ПОДПИСЧИКА (каждая кнопка)
+```
+🏠 Главное меню (после старта)
+├─ 💰 Купить Stars (Invoice XTR)
+├─ 📋 Выполнить задания
+│   ├─ 📱 Подписка на канал/группу/бота (auto-check)
+│   ├─ 📹 Смотреть видео 30 сек
+│   ├─ 📢 Репост (скрин-чек)
+│   ├─ 📝 Опрос
+│   ├─ 📸 Отправить фото (скрин-чек)
+│   └─ 👥 Пригласить друга
+├─ 🎁 Ежедневный бонус (1 ⭐)
+├─ 🎲 Лотерея (0,1 ⭐ билет)
+├─ 💬 Chat-GPT (0,05 ⭐)
+├─ 🖼️ Сгенерировать фото (0,05 ⭐)
+├─ 📹 Сгенерировать видео (0,1 ⭐)
+├─ 📤 Вывести (мин. 100 ⭐)
+├─ 👥 Мои рефералы
+├─ 📊 Профиль
+│   ├─ Баланс: 123,45 ⭐
+│   ├─ Реф-ссылка: копировать
+│   └─ Топ-10 рефералов
+└─ 🌐 Наши проекты (все 10 ботов)
+```
+
+---
+
+## ⚙️ 5. АДМИН-МЕНЮ (каждая кнопка)
+```
+🏠 Админ-меню
+├─ 📊 Статистика
+│   ├─ График users (matplotlib PNG)
+│   ├─ Доход по ботам
+│   └─ Топ-10 рефералов
+├─ 📢 Рассылка
+│   ├─ Во все боты
+│   ├─ По выбору бота
+│   └─ Только неактивным (не жали старт)
+├─ 💰 Финансы
+│   ├─ Баланс Stars
+│   ├─ Выплаты (pending)
+│   └─ История выплат
+├─ 🤖 Управление ботами
+│   ├─ Добавить токен
+│   ├─ Вкл/выкл функцию
+│   └─ Удалить токен
+├─ 🧩 Задания
+│   ├─ Добавить задание
+│   ├─ Модерация (pending скрины)
+│   └─ Удалить задание
+├─ 🎮 Игры
+│   ├─ RTP настройки
+│   └─ Статистика игр
+├─ 💾 БД
+│   ├─ Экспорт users.csv
+│   ├─ Экспорт stars_log.csv
+│   └── Бэкап БД
+└─ ⚙️ Настройки
+    ├─ % наценки покупки
+    ├─ % RTP игр
+    ├─ Мин. вывод
+    └─ Каналы для подписки
+```
+
+---
+
+## 🧪 6. Примеры кода (aiogram 2.25)
+
+### 6.1 Проверка подписки + аватар-чек
+```python
+from aiogram import types, Bot
+from aiogram.utils.exceptions import ChatNotFound, UserNotFound
+
+bot = Bot(token=BOT_TOKEN)
+
+async def is_user_member(uid: int, chat: str) -> bool:
+    try:
+        member = await bot.get_chat_member(chat, uid)
+        return member.status in ('member','administrator','creator')
+    except (ChatNotFound, UserNotFound):
+        return False
+
+async def has_avatar(uid: int) -> bool:
+    photos = await bot.get_user_profile_photos(uid, limit=1)
+    return photos.total_count > 0
+```
+
+### 6.2 Ежедневный бонус (1 реал. ⭐)
+```python
+@dp.message_handler(text='🎁 Ежедневный бонус')
+async def daily(msg: types.Message):
+    u = await get_user(msg.from_user.id)
+    if u.last_daily and u.last_daily.date() == datetime.utcnow().date():
+        return await msg.answer('Бонус доступен завтра!')
+    await add_stars(msg.from_user.id, 1, 'daily')
+    await update_daily(msg.from_user.id)
+    await msg.answer('✅ +1 ⭐ начислено!')
+```
+
+### 6.3 GenAI-фото за Stars (оплата invoice)
+```python
+@dp.message_handler(text='🖼️ Сгенерировать фото')
+async def gen_photo(msg: types.Message):
+    price = 0.05
+    await bot.send_invoice(msg.chat.id,
+        title='Генерация фото',
+        description='AI-фото по описанию',
+        payload=f'genph_{msg.from_user.id}',
+        currency='XTR',
+        prices=[types.LabeledPrice('Фото', int(price*100))]
+    )
+@dp.pre_checkout_query_handler(lambda q: q.invoice_payload.startswith('genph'))
+async def pre_check(query: types.PreCheckoutQuery):
+    await bot.answer_pre_checkout_query(query.id, ok=True)
+@dp.message_handler(content_types=types.ContentType.SUCCESSFUL_PAYMENT)
+async def got_pay(msg: types.Message):
+    await msg.answer('✅ Оплачено! Отправьте описание фото:')
+    await dp.current_state().set_state(GenState.wait_prompt)
+```
+
+### 6.4 Массовая рассылка 10-в-1 (асинхронный pool)
+```python
+import aiohttp, asyncio
+TOKENS = [...]   # 10 токенов
+SESSION = aiohttp.ClientSession()
+
+async def broadcast(text: str, media: str = None):
+    users = await get_all_users_distinct()   # уникальные user_id
+    for bot_token in TOKENS:
+        bot = Bot(bot_token, session=SESSION)
+        tasks = [bot.send_message(uid, text) for uid in users]
+        await asyncio.gather(*tasks, return_exceptions=True)
+```
+
+### 6.5 Ручная выплата Stars
+```python
+@dp.callback_query_handler(lambda c: c.data.startswith('pay_'))
+async def admin_pay(call: types.CallbackQuery):
+    _, w_id, uid, amount = call.data.split('_')
+    invoice = await bot.create_invoice_link(
+        title='Выплата Stars',
+        description='Вывод из бота',
+        payload=f'withdraw_{uid}',
+        currency='XTR',
+        prices=[types.LabeledPrice('Stars', int(float(amount)*100))]
+    )
+    await bot.send_message(uid, '💸 Ваша выплата:', invoice_link=invoice)
+    await db.execute('UPDATE withdrawals SET status="paid" WHERE id=%s', w_id)
+    await call.message.edit_text('✅ Выплачено')
+```
+
+---
+
+## 🚀 7. Запуск за 3 команды (Ubuntu 22)
+```bash
+git clone https://github.com/your/star-farm && cd star-farm
+cp .env.example .env && nano .env   # вставляем 10 токенов, admin-id, %
+docker-compose up -d                # 30 сек – все боты on-line
+```
+Открываем Telegram → @YourAdminBot → кнопка «📊 Статистика» – готово!
+
+---
+
+## 📈 8. Дополнительные монетизационные фишки
+- **VIP-абонемент** – 10 ⭐/мес, +50 % к наградам в заданиях  
+- **Сундук** – 0,2 ⭐, приз 0,15-0,5 ⭐ (RTP 90 %)  
+- **Битва рефералов** – топ-10 по заработку друзей → 50 ⭐ каждому  
+- **Push-уведомления** – в 9:00 «Тебя ждёт 0,05 ⭐!» (через @OneSignalBotAPI)  
+
+---
+
+## ✅ Чек-лист перед продакшеном
+- [ ] Проверить лимит 30 зап/сек (Rabbit throttle)  
+- [ ] Redis-rate-limit 3 msg/min на user (анти-спам)  
+- [ ] Бэкап БД каждые 6 ч (cron + mysqldump)  
+- [ ] Команда /gdpr – удалить все данные пользователя  
+- [ ] Нагрузочное тестирование 1000 юзеров (locust)  
+
+---
+
+**Готово!**  
+Промт объединяет **все предыдущие ТЗ**, добавляет **примеры рабочего кода**, **схему 10-в-1 рассылки**, **все виды заработка/игр/GenAI** и **админ-панель полностью на inline-кнопках**.
